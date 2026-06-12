@@ -4,11 +4,11 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>⚡ ToolTrack — พนักงาน</title>
-<link rel="manifest" href="manifest.json">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#0D1117">
+<link rel="apple-touch-icon" id="apple-icon" href="">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
 <style>
 :root {
@@ -1014,6 +1014,169 @@ document.addEventListener('keydown',e=>{
   if(e.key==='Escape'){closeLbox();['m-out','m-in'].forEach(closeModal);}
 });
 </script>
+
+<!-- ── PWA INSTALL BANNER ── -->
+<div id="pwa-install-bar" style="display:none;position:fixed;bottom:72px;left:12px;right:12px;z-index:8000;
+  background:linear-gradient(135deg,#F77F00,#FF4500);border-radius:14px;
+  padding:12px 16px;align-items:center;gap:10px;
+  box-shadow:0 4px 24px rgba(247,127,0,.5);">
+  <span style="font-size:22px">📲</span>
+  <div style="flex:1;color:#fff;">
+    <div style="font-size:13px;font-weight:700;">ติดตั้งเป็นแอปบนมือถือ</div>
+    <div id="pwa-install-desc" style="font-size:11px;opacity:.85;line-height:1.5;">เปิดได้เหมือนแอปปกติ ไม่ต้องเปิดเบราว์เซอร์</div>
+  </div>
+  <button id="pwa-install-btn" onclick="pwaTriggerInstall()" style="background:#fff;color:#F77F00;border:none;
+    border-radius:9px;padding:8px 14px;font-size:13px;font-weight:700;cursor:pointer;white-space:nowrap;">
+    ติดตั้ง
+  </button>
+  <button onclick="pwaDismiss()" style="background:rgba(255,255,255,.2);color:#fff;
+    border:none;border-radius:50%;width:28px;height:28px;font-size:14px;cursor:pointer;flex-shrink:0;">✕</button>
+</div>
+
+<script>
+(function(){
+/* ════════════════════════════════
+   PWA — ToolTrack พนักงาน
+   ════════════════════════════════ */
+
+/* ── 1. สร้าง Icon PNG จาก Canvas ── */
+function makeIcon(size){
+  const c=document.createElement('canvas');
+  c.width=c.height=size;
+  const ctx=c.getContext('2d');
+  const r=size*0.22;
+  ctx.beginPath();
+  ctx.moveTo(r,0);ctx.lineTo(size-r,0);
+  ctx.quadraticCurveTo(size,0,size,r);
+  ctx.lineTo(size,size-r);
+  ctx.quadraticCurveTo(size,size,size-r,size);
+  ctx.lineTo(r,size);
+  ctx.quadraticCurveTo(0,size,0,size-r);
+  ctx.lineTo(0,r);
+  ctx.quadraticCurveTo(0,0,r,0);
+  ctx.closePath();
+  const g=ctx.createLinearGradient(0,0,size,size);
+  g.addColorStop(0,'#F77F00');g.addColorStop(1,'#FF4500');
+  ctx.fillStyle=g;ctx.fill();
+  ctx.font=`bold ${size*0.55}px serif`;
+  ctx.textAlign='center';ctx.textBaseline='middle';
+  ctx.fillText('⚡',size/2,size/2+size*0.04);
+  return c.toDataURL('image/png');
+}
+const icon192=makeIcon(192);
+const icon512=makeIcon(512);
+
+/* ── 2. Apple Touch Icon ── */
+document.getElementById('apple-icon').href=icon192;
+
+/* ── 3. Web App Manifest (Blob) ── */
+const manifest={
+  name:'ToolTrack พนักงาน',
+  short_name:'ToolTrack',
+  description:'ระบบติดตามเครื่องมือช่าง',
+  start_url:location.pathname+location.search,
+  scope:location.pathname.replace(/\/[^/]*$/,'/'),
+  display:'standalone',
+  background_color:'#0D1117',
+  theme_color:'#F77F00',
+  orientation:'portrait-primary',
+  icons:[
+    {src:icon192,sizes:'192x192',type:'image/png',purpose:'any maskable'},
+    {src:icon512,sizes:'512x512',type:'image/png',purpose:'any maskable'}
+  ]
+};
+const mBlob=new Blob([JSON.stringify(manifest)],{type:'application/manifest+json'});
+const mLink=document.createElement('link');
+mLink.rel='manifest';mLink.href=URL.createObjectURL(mBlob);
+document.head.appendChild(mLink);
+
+/* ── 4. Service Worker (Blob) ── */
+const swCode=`
+const CACHE='tooltrack-staff-v3';
+const ASSETS=[];
+self.addEventListener('install',e=>{self.skipWaiting();});
+self.addEventListener('activate',e=>{
+  e.waitUntil(caches.keys().then(ks=>
+    Promise.all(ks.filter(k=>k!==CACHE).map(k=>caches.delete(k)))
+  ));
+  self.clients.claim();
+});
+self.addEventListener('fetch',e=>{
+  if(e.request.method!=='GET')return;
+  e.respondWith(
+    fetch(e.request).then(r=>{
+      const clone=r.clone();
+      caches.open(CACHE).then(c=>c.put(e.request,clone));
+      return r;
+    }).catch(()=>caches.match(e.request))
+  );
+});`;
+if('serviceWorker' in navigator){
+  const swBlob=new Blob([swCode],{type:'text/javascript'});
+  navigator.serviceWorker.register(URL.createObjectURL(swBlob),{scope:'./'})
+    .then(()=>console.log('✅ SW registered'))
+    .catch(e=>console.warn('SW error:',e));
+}
+
+/* ── 5. Install Banner Logic ── */
+const isStandalone=window.matchMedia('(display-mode:standalone)').matches
+  ||navigator.standalone===true;
+
+let deferredPrompt=null;
+
+function showBar(type){
+  if(isStandalone)return;
+  const bar=document.getElementById('pwa-install-bar');
+  const btn=document.getElementById('pwa-install-btn');
+  const desc=document.getElementById('pwa-install-desc');
+  if(!bar)return;
+  if(type==='android'){
+    desc.textContent='เปิดได้เหมือนแอปปกติ ไม่ต้องเปิดเบราว์เซอร์';
+    btn.style.display='';
+  } else if(type==='ios'){
+    desc.innerHTML='แตะ <b>⎙ Share</b> แล้วเลือก <b>เพิ่มในหน้าจอโฮม</b>';
+    btn.style.display='none';
+  } else {
+    desc.innerHTML='เปิดเมนูเบราว์เซอร์ ⋮ แล้วเลือก <b>เพิ่มในหน้าจอโฮม</b>';
+    btn.style.display='none';
+  }
+  bar.style.display='flex';
+}
+
+/* Android Chrome */
+window.addEventListener('beforeinstallprompt',e=>{
+  e.preventDefault();deferredPrompt=e;
+  showBar('android');
+});
+window.addEventListener('appinstalled',()=>{
+  document.getElementById('pwa-install-bar').style.display='none';
+  deferredPrompt=null;
+});
+
+/* iOS Safari */
+const isIOS=/iphone|ipad|ipod/i.test(navigator.userAgent);
+const isSafari=/^((?!chrome|android).)*safari/i.test(navigator.userAgent);
+if(isIOS&&isSafari&&!isStandalone) showBar('ios');
+
+/* Fallback — ถ้าไม่ได้รับ beforeinstallprompt ใน 3 วิ */
+if(!isIOS&&!isStandalone){
+  setTimeout(()=>{if(!deferredPrompt)showBar('other');},3000);
+}
+
+window.pwaTriggerInstall=function(){
+  if(!deferredPrompt)return;
+  deferredPrompt.prompt();
+  deferredPrompt.userChoice.then(r=>{
+    if(r.outcome==='accepted')
+      document.getElementById('pwa-install-bar').style.display='none';
+    deferredPrompt=null;
+  });
+};
+window.pwaDismiss=function(){
+  document.getElementById('pwa-install-bar').style.display='none';
+};
+
+})();
+</script>
 </body>
 </html>
-
